@@ -3018,7 +3018,7 @@ async function saveFinanceOpening(){
   const {data,error}=await supabaseClient.from('finance_settings').select('id').limit(1);
   if(error){alert('Gagal membaca saldo awal: '+error.message);return;}
   let result;
-  if(data?.[0]?.id){result=await supabaseClient.from('finance_settings').update({saldo_awal:amount,updated_by:authUid,updated_at:new Date().toISOString()}).eq('id',data[0].id);}
+  if(data?.[0]?.id){result=await supabaseClient.from('finance_settings').update({saldo_awal:amount,updated_by:currentUser.id,updated_at:new Date().toISOString()}).eq('id',data[0].id);}
   else{result=await supabaseClient.from('finance_settings').insert({saldo_awal:amount,updated_by:currentUser.id});}
   if(result.error){alert('Gagal menyimpan saldo awal: '+result.error.message);return;}
   financeOpeningCloud=amount; renderFinance(); toast('Saldo awal berhasil disimpan.','success');
