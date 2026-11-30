@@ -4099,6 +4099,9 @@ supabaseClient.auth.onAuthStateChange((_event,session)=>{
       });
       const client = await getClient();
       const payload = subscription.toJSON();
+      // Do not UPDATE an existing endpoint: current RLS intentionally allows
+      // users to SELECT/INSERT/DELETE only their own subscriptions.
+      // ignoreDuplicates keeps re-activation idempotent without requiring UPDATE policy.
       const { error } = await client.from(SQS_PUSH_TABLE).upsert({
         user_id: user.id,
         endpoint: subscription.endpoint,
@@ -4106,13 +4109,13 @@ supabaseClient.auth.onAuthStateChange((_event,session)=>{
         device_label: (navigator.userAgent || 'Perangkat').slice(0,180),
         enabled: true,
         updated_at: new Date().toISOString()
-      }, { onConflict: 'endpoint' });
+      }, { onConflict: 'endpoint', ignoreDuplicates: true });
       if (error) throw error;
-      // Confirm the row is actually readable before showing a success message.
+      // Confirm the row is readable by this signed-in user before reporting success.
       const { data, error: verifyError } = await client.from(SQS_PUSH_TABLE)
         .select('id').eq('endpoint', subscription.endpoint).eq('user_id', user.id).maybeSingle();
       if (verifyError) throw verifyError;
-      if (!data) throw new Error('Perangkat belum terkonfirmasi tersimpan di database.');
+      if (!data) throw new Error('Perangkat ini sudah terdaftar pada akun SQS lain. Hubungi admin untuk memindahkan pendaftaran perangkat.');
       setStatus('Berhasil! Notifikasi aktif dan perangkat sudah tersimpan di server.', true);
     } catch (e) {
       console.error('SQS push activation:', e);
