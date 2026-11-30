@@ -4099,9 +4099,9 @@ supabaseClient.auth.onAuthStateChange((_event,session)=>{
       });
       const client = await getClient();
       const payload = subscription.toJSON();
-      // Do not UPDATE an existing endpoint: current RLS intentionally allows
-      // users to SELECT/INSERT/DELETE only their own subscriptions.
-      // ignoreDuplicates keeps re-activation idempotent without requiring UPDATE policy.
+      // Satu endpoint perangkat boleh terdaftar untuk beberapa akun.
+      // Pasangan user_id + endpoint dibuat unik oleh migrasi database.
+      // ignoreDuplicates menjaga aktivasi berulang tetap aman tanpa UPDATE policy.
       const { error } = await client.from(SQS_PUSH_TABLE).upsert({
         user_id: user.id,
         endpoint: subscription.endpoint,
@@ -4109,7 +4109,7 @@ supabaseClient.auth.onAuthStateChange((_event,session)=>{
         device_label: (navigator.userAgent || 'Perangkat').slice(0,180),
         enabled: true,
         updated_at: new Date().toISOString()
-      }, { onConflict: 'endpoint', ignoreDuplicates: true });
+      }, { onConflict: 'user_id,endpoint', ignoreDuplicates: true });
       if (error) throw error;
       // Confirm the row is readable by this signed-in user before reporting success.
       const { data, error: verifyError } = await client.from(SQS_PUSH_TABLE)
