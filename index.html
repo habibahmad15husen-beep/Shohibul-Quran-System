@@ -1714,6 +1714,7 @@ function restoreSessionDraftForm(){
   }finally{sessionDraftRestoreInProgress=false;}
 }
 function clearSessionDraftForCurrentForm(){
+  clearTimeout(sessionDraftSaveTimer);
   const ctx=getSessionDraftContext();
   if(!ctx)return;
   try{localStorage.removeItem(getSessionDraftKey(ctx));}catch(e){console.warn('Gagal membersihkan draf sesi:',e);}
