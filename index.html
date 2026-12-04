@@ -1649,7 +1649,7 @@ function getSessionDraftContext(){
   if(!studentId||!kelas||!jenis||editSessionId)return null;
   return {studentId,kelas,jenis,date,userId:String(currentUser?.id||'guest')};
 }
-function getSessionDraftKey(ctx){return SESSION_DRAFT_PREFIX+'_'+encodeURIComponent(String(ctx.userId));}
+function getSessionDraftKey(ctx){return SESSION_DRAFT_PREFIX+'_'+[ctx.userId,ctx.studentId,ctx.date,ctx.kelas,ctx.jenis].map(x=>encodeURIComponent(String(x))).join('_');}
 function setSessionDraftStatus(message,isSaved=false){
   const el=document.getElementById('sessionDraftStatus');
   if(!el)return;
@@ -3849,7 +3849,13 @@ function refresh(){
   // Sinkronkan level formulir dengan level santri terbaru saat membuka/memperbarui Pembelajaran.
   // Jangan menimpa kelas sesi lama ketika sedang mengedit riwayat sesi.
   if(!editSessionId && document.getElementById('pembelajaran')?.classList.contains('active') && pSantri.value){
+    const preferredJenis=pJenis.value;
     syncClass();
+    // Pertahankan jenis pembelajaran yang sedang dipilih ketika refresh membangun ulang daftar opsi.
+    if(preferredJenis && [...pJenis.options].some(o=>o.value===preferredJenis) && pJenis.value!==preferredJenis){
+      pJenis.value=preferredJenis;
+      buildLearningForm();
+    }
   }else{
     if(!pKelas.value)pKelas.value="Kelas Iqra'";
     populateJenis();
