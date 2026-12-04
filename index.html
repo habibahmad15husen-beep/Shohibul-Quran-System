@@ -1695,21 +1695,22 @@ function restoreSessionDraftForm(){
   let draft=null;
   try{const raw=localStorage.getItem(getSessionDraftKey(ctx));draft=raw?JSON.parse(raw):null;}catch(e){console.warn('Draf sesi tidak dapat dibaca:',e);}
   if(!draft||![1,2].includes(draft.version)||!draft.values)return false;
+  const saved=draft.context||{};
+  // Draf hanya boleh dipulihkan untuk konteks yang SAMA persis dengan pilihan aktif.
+  // Jangan pernah mengubah pSantri dari proses pemulihan draf: pilihan dropdown aktif
+  // adalah sumber kebenaran agar santri sebelumnya tidak tertimpa (mis. Arief Permadi).
+  const sameContext=
+    String(saved.userId||'')===String(ctx.userId||'') &&
+    String(saved.studentId||'')===String(ctx.studentId||'') &&
+    String(saved.date||'')===String(ctx.date||'') &&
+    String(saved.kelas||'')===String(ctx.kelas||'') &&
+    String(saved.jenis||'')===String(ctx.jenis||'');
+  if(!sameContext){
+    setSessionDraftStatus('Draf lama tidak cocok dengan santri atau sesi yang dipilih. Pilihan santri tetap dipertahankan.');
+    return false;
+  }
   sessionDraftRestoreInProgress=true;
   try{
-    const saved=draft.context||{};
-    // Pulihkan konteks sesi terlebih dahulu karena refresh() mengisi ulang pilihan jenis pembelajaran.
-    const dateEl=document.getElementById('pTanggal'),studentEl=document.getElementById('pSantri');
-    if(dateEl&&saved.date)dateEl.value=saved.date;
-    if(studentEl&&saved.studentId&&[...studentEl.options].some(o=>o.value===String(saved.studentId))){
-      studentEl.value=String(saved.studentId);
-      syncClass();
-    }
-    const jenisEl=document.getElementById('pJenis');
-    if(jenisEl&&saved.jenis&&[...jenisEl.options].some(o=>o.value===String(saved.jenis))){
-      jenisEl.value=saved.jenis;
-      buildLearningForm();
-    }
     const values=draft.values;
     // Pulihkan pilihan bertingkat Al-Qur'an dengan urutan Juz → Surah → Ayat/Halaman.
     if(values.f_juz&&document.getElementById('f_juz')){document.getElementById('f_juz').value=values.f_juz;updateQuranSurahOptions();}
