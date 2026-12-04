@@ -1550,7 +1550,7 @@ function openPresensiAtTarget(btn){
   showPage('presensi',btn||document.getElementById('navPresensi'));
   scrollToPageTarget('presensiTitle',180);
 }
-function showPage(id,btn,options={}){document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));const page=document.getElementById(id);if(!page)return;page.classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');if(options.persist!==false)saveLastPage(id);if(id==='jadwal'){setTimeout(()=>{fillJadwalSantri();ensureJadwalTimePickers();},0)}refresh();if(id==='manajemenAkun'&&isAdmin())setTimeout(()=>loadAccountManagementData().catch(e=>{console.error('Account management load:',e);const el=document.getElementById('accountStatusList');if(el)el.innerHTML='<div class="notice warning">Gagal memuat Manajemen Akun: '+esc(e?.message||e)+'</div>'}),0)}
+function showPage(id,btn,options={}){if(document.getElementById('pembelajaran')?.classList.contains('active')&&!editSessionId){clearTimeout(sessionDraftSaveTimer);saveSessionDraftNow();}document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));const page=document.getElementById(id);if(!page)return;page.classList.add('active');document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));if(btn)btn.classList.add('active');if(options.persist!==false)saveLastPage(id);if(id==='jadwal'){setTimeout(()=>{fillJadwalSantri();ensureJadwalTimePickers();},0)}refresh();if(id==='manajemenAkun'&&isAdmin())setTimeout(()=>loadAccountManagementData().catch(e=>{console.error('Account management load:',e);const el=document.getElementById('accountStatusList');if(el)el.innerHTML='<div class="notice warning">Gagal memuat Manajemen Akun: '+esc(e?.message||e)+'</div>'}),0)}
 async function saveSantri(){
   if(!isAdmin())return alert('Hanya Admin yang dapat mengubah data santri.');
   const btn=document.getElementById('santriSaveBtn');
@@ -1649,7 +1649,7 @@ function getSessionDraftContext(){
   if(!studentId||!kelas||!jenis||editSessionId)return null;
   return {studentId,kelas,jenis,date,userId:String(currentUser?.id||'guest')};
 }
-function getSessionDraftKey(ctx){return SESSION_DRAFT_PREFIX+'_'+[ctx.userId,ctx.studentId,ctx.date,ctx.kelas,ctx.jenis].map(x=>encodeURIComponent(String(x))).join('_');}
+function getSessionDraftKey(ctx){return SESSION_DRAFT_PREFIX+'_'+encodeURIComponent(String(ctx.userId));}
 function setSessionDraftStatus(message,isSaved=false){
   const el=document.getElementById('sessionDraftStatus');
   if(!el)return;
@@ -1675,7 +1675,7 @@ function saveSessionDraftNow(){
   const key=getSessionDraftKey(ctx);
   try{
     if(!hasContent){localStorage.removeItem(key);setSessionDraftStatus('Draf belum berisi. Isian akan tersimpan otomatis.');return;}
-    localStorage.setItem(key,JSON.stringify({version:1,context:ctx,values,savedAt:new Date().toISOString()}));
+    localStorage.setItem(key,JSON.stringify({version:2,context:{...ctx,studentId:String(document.getElementById('pSantri')?.value||''),date:document.getElementById('pTanggal')?.value||today(),jenis:document.getElementById('pJenis')?.value||'',kelas:document.getElementById('pKelas')?.value||''},values,savedAt:new Date().toISOString()}));
     setSessionDraftStatus('✓ Draf tersimpan otomatis di perangkat ini',true);
   }catch(e){
     console.warn('Gagal menyimpan draf sesi:',e);
@@ -1689,14 +1689,27 @@ function scheduleSessionDraftSave(){
   sessionDraftSaveTimer=setTimeout(saveSessionDraftNow,350);
 }
 function restoreSessionDraftForm(){
-  if(editSessionId)return false;
+  if(editSessionId||sessionDraftRestoreInProgress)return false;
   const ctx=getSessionDraftContext();
   if(!ctx)return false;
   let draft=null;
   try{const raw=localStorage.getItem(getSessionDraftKey(ctx));draft=raw?JSON.parse(raw):null;}catch(e){console.warn('Draf sesi tidak dapat dibaca:',e);}
-  if(!draft||draft.version!==1||!draft.values)return false;
+  if(!draft||![1,2].includes(draft.version)||!draft.values)return false;
   sessionDraftRestoreInProgress=true;
   try{
+    const saved=draft.context||{};
+    // Pulihkan konteks sesi terlebih dahulu karena refresh() mengisi ulang pilihan jenis pembelajaran.
+    const dateEl=document.getElementById('pTanggal'),studentEl=document.getElementById('pSantri');
+    if(dateEl&&saved.date)dateEl.value=saved.date;
+    if(studentEl&&saved.studentId&&[...studentEl.options].some(o=>o.value===String(saved.studentId))){
+      studentEl.value=String(saved.studentId);
+      syncClass();
+    }
+    const jenisEl=document.getElementById('pJenis');
+    if(jenisEl&&saved.jenis&&[...jenisEl.options].some(o=>o.value===String(saved.jenis))){
+      jenisEl.value=saved.jenis;
+      buildLearningForm();
+    }
     const values=draft.values;
     // Pulihkan pilihan bertingkat Al-Qur'an dengan urutan Juz → Surah → Ayat/Halaman.
     if(values.f_juz&&document.getElementById('f_juz')){document.getElementById('f_juz').value=values.f_juz;updateQuranSurahOptions();}
@@ -1704,7 +1717,7 @@ function restoreSessionDraftForm(){
     Object.entries(values).forEach(([id,value])=>{
       if(id==='f_juz'||id==='f_surah')return;
       const el=document.getElementById(id);
-      if(el && [...(el.options||[])].some(o=>o.value===String(value)) || (el && el.tagName!=='SELECT'))el.value=value??'';
+      if(el && (el.tagName!=='SELECT'||[...el.options].some(o=>o.value===String(value))))el.value=value??'';
     });
     if(document.getElementById('f_ayat_awal')&&document.getElementById('f_ayat_akhir'))syncAyatRange();
     calc();
