@@ -866,9 +866,22 @@ input:focus,select:focus,textarea:focus{border-color:#3F6B4F;box-shadow:0 0 0 3p
 <form id="santriForm" class="grid">
 <label>Nama<input id="snama" required></label><label>Jenis Kelamin<select id="sGender"><option value="">Pilih jenis kelamin</option><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select></label><label>Tempat Lahir<input id="stempatLahir" placeholder="Contoh: Tanjung Selor"></label><label>Tanggal Lahir<input id="stanggalLahir" type="date"></label>
 <label>Alamat<input id="salamat"></label><label>Walisantri<input id="swali"></label>
-<label>Level Kelas<select id="slevel"><option>Kelas Iqra'</option><option>Kelas Al Qur'an</option><option>Kelas Tashih</option><option>Kelas Tahfizh</option></select></label>
+<label>Level Kelas<select id="slevel"><option>Kelas Iqra'</option><option>Kelas Al Qur'an</option><option>Kelas Tashih</option><option>Kelas Tahfizh</option></select><small id="slevelHint" class="muted">Untuk santri baru pilih level awal. Perubahan level santri aktif dilakukan melalui Kenaikan Level Santri.</small></label>
 <label>Musyrif/ah / Pengajar<select id="spengajar"><option value="">Pilih pengajar</option></select></label>
 </form><div class="actions"><button type="button" class="btn primary" id="santriSaveBtn" onclick="saveSantri()">+ Tambah Santri</button><button type="button" class="btn" onclick="cancelSantriEdit()">Batal</button></div></div>
+<div class="card" id="studentPromotionCard">
+<h3>🎓 Kenaikan Level Santri</h3>
+<p class="muted">Gunakan fitur ini saat santri menyelesaikan tahap belajar dan berpindah kelas. Riwayat level sebelumnya tetap disimpan.</p>
+<div class="grid">
+<label>Santri<select id="promotionStudent"><option value="">Pilih santri</option></select></label>
+<label>Level Saat Ini<input id="promotionCurrentLevel" readonly placeholder="Otomatis dari Data Santri"></label>
+<label>Level Tujuan<select id="promotionNewLevel"><option value="">Pilih level tujuan</option><option>Kelas Iqra'</option><option>Kelas Al Qur'an</option><option>Kelas Tashih</option><option>Kelas Tahfizh</option></select></label>
+<label>Tanggal Efektif<input id="promotionDate" type="date"></label>
+<label style="grid-column:1/-1">Catatan (opsional)<input id="promotionNote" placeholder="Contoh: Lulus Iqra Jilid 6 berdasarkan hasil evaluasi"></label>
+</div>
+<div class="actions"><button type="button" class="btn primary" id="promotionSaveBtn" onclick="promoteStudent()">Konfirmasi Kenaikan Level</button></div>
+<div id="promotionHistory" class="muted" style="margin-top:12px"></div>
+</div>
 <div class="card"><h3>Daftar Santri</h3><div id="santriList"></div></div>
 </section>
 
@@ -1577,11 +1590,11 @@ async function saveSantri(){
     toast('Gagal menyimpan santri: '+(e?.message||e||'Kesalahan tidak diketahui'),'error',6000);
   }finally{btn.disabled=false;if(!editSantriId)btn.textContent='+ Tambah Santri';else btn.textContent=oldText;}
 }
-function editSantri(id){let x=db.santri.find(s=>String(s.id)===String(id));if(!x)return;editSantriId=id;snama.value=x.nama||'';document.getElementById('sGender').value=x.jenis_kelamin||'';document.getElementById('stempatLahir').value=x.tempat_lahir||'';document.getElementById('stanggalLahir').value=x.tanggal_lahir||'';salamat.value=x.alamat||'';swali.value=x.wali||'';slevel.value=x.level||'';fillTeachers();const teacherId=x.teacher_id||((db.teachers||[]).find(t=>String(t.nama_lengkap||'').trim().toLowerCase()===String(x.pengajar||'').trim().toLowerCase())?.id||'');spengajar.value=teacherId||'';document.getElementById('santriSaveBtn').textContent='💾 Simpan Perubahan';showPage('santri',document.querySelector('nav button:nth-child(2)'))}
-function cancelSantriEdit(){editSantriId=null;document.getElementById('santriForm').reset();document.getElementById('santriSaveBtn').textContent='+ Tambah Santri'}
+function editSantri(id){let x=db.santri.find(s=>String(s.id)===String(id));if(!x)return;editSantriId=id;document.getElementById('slevel').disabled=true;document.getElementById('slevelHint').textContent='Level tidak diubah melalui Edit Data Santri. Gunakan Kenaikan Level Santri.';snama.value=x.nama||'';document.getElementById('sGender').value=x.jenis_kelamin||'';document.getElementById('stempatLahir').value=x.tempat_lahir||'';document.getElementById('stanggalLahir').value=x.tanggal_lahir||'';salamat.value=x.alamat||'';swali.value=x.wali||'';slevel.value=x.level||'';fillTeachers();const teacherId=x.teacher_id||((db.teachers||[]).find(t=>String(t.nama_lengkap||'').trim().toLowerCase()===String(x.pengajar||'').trim().toLowerCase())?.id||'');spengajar.value=teacherId||'';document.getElementById('santriSaveBtn').textContent='💾 Simpan Perubahan';showPage('santri',document.querySelector('nav button:nth-child(2)'))}
+function cancelSantriEdit(){editSantriId=null;document.getElementById('santriForm').reset();document.getElementById('slevel').disabled=false;document.getElementById('slevelHint').textContent='Untuk santri baru pilih level awal. Perubahan level santri aktif dilakukan melalui Kenaikan Level Santri.';document.getElementById('santriSaveBtn').textContent='+ Tambah Santri'}
 async function delSantri(id){if(confirm('Hapus santri dan seluruh sesi pembelajarannya?')){const a=await supabaseClient.from('learning_sessions').delete().eq('student_id',id);if(a.error)return alert('Gagal menghapus sesi: '+a.error.message);const b=await supabaseClient.from('prayer_records').delete().eq('student_id',id);if(b.error)return alert('Gagal menghapus doa: '+b.error.message);const c=await supabaseClient.from('students').delete().eq('id',id);if(c.error)return alert('Gagal menghapus santri: '+c.error.message);db.santri=db.santri.filter(x=>String(x.id)!==String(id));db.sessions=db.sessions.filter(x=>String(x.santriId)!==String(id));Object.keys(db.doa).filter(k=>k.startsWith(String(id)+'_')).forEach(k=>delete db.doa[k]);refresh()}}
 function fill(id){let el=document.getElementById(id),old=el.value;el.innerHTML='<option value="">Pilih santri</option>';visibleStudents().forEach(s=>{let o=document.createElement('option');o.value=s.id;o.textContent=s.nama;el.appendChild(o)});if([...el.options].some(o=>o.value===old))el.value=old}
-function syncClass(){let s=visibleStudents().find(x=>String(x.id)===String(pSantri.value));if(!s){pKelas.value='';populateJenis();return}pKelas.value=s.level;populateJenis()}
+function syncClass(){let s=visibleStudents().find(x=>String(x.id)===String(pSantri.value));if(!s){pKelas.value='';populateJenis();return}pKelas.value=s.level||s.kelas||'';populateJenis()}
 function populateJenis(){pJenis.innerHTML='';Object.keys(TYPES[pKelas.value]||{}).forEach(t=>{let o=document.createElement('option');o.value=t;o.textContent=t;pJenis.appendChild(o)});buildLearningForm()}
 function renderLastLearning(){
   const box=document.getElementById('lastLearningCard');
@@ -2364,7 +2377,58 @@ function renderTeacherStudents(){
   if(card)card.style.display='none';
 }
 
-function renderSantri(){if(!(isAdmin()||isPengajar())){santriList.innerHTML='';return}const q=String(document.getElementById('santriSearch')?.value||'').trim().toLowerCase();const rows=visibleStudents().filter(x=>!q||[x.nama,x.wali,x.level,x.pengajar,x.jenis_kelamin,x.ttl].some(v=>String(v||'').toLowerCase().includes(q)));santriList.innerHTML=rows.length?'<div class="table-scroll santri-list-scroll" style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y"><table><tr><th>Nama</th><th>Jenis Kelamin</th><th>TTL</th><th>Wali</th><th>Kelas</th><th>Pengajar</th><th>Aksi</th></tr>'+rows.map(x=>`<tr><td>${esc(x.nama)}</td><td>${esc(x.jenis_kelamin||'-')}</td><td>${esc(x.ttl)}</td><td>${esc(x.wali)}</td><td>${esc(x.level)}</td><td>${esc(x.pengajar)}</td><td><div class="row-actions">${isAdmin()?`<button class="btn edit" onclick="editSantri('${x.id}')">Edit</button> <button class="btn danger" onclick="delSantri('${x.id}')">Hapus</button>`:'<span class="muted">Read only</span>'}</div></td></tr>`).join('')+'</table></div>':'<p class="muted">Belum ada santri binaan.</p>'}
+function fillPromotionStudents(){
+ const el=document.getElementById('promotionStudent');if(!el)return;
+ const old=el.value;el.innerHTML='<option value="">Pilih santri</option>';
+ visibleStudents().forEach(st=>{const o=document.createElement('option');o.value=st.id;o.textContent=st.nama;el.appendChild(o)});
+ if([...el.options].some(o=>o.value===old))el.value=old;
+ syncPromotionStudent();
+}
+async function syncPromotionStudent(){
+ const id=document.getElementById('promotionStudent')?.value||'';
+ const st=db.santri.find(x=>String(x.id)===String(id));
+ const current=document.getElementById('promotionCurrentLevel');
+ if(current)current.value=st?.level||'';
+ const history=document.getElementById('promotionHistory');
+ if(!history)return;
+ if(!id){history.textContent='Pilih santri untuk melihat riwayat kenaikan level.';return;}
+ const {data,error}=await supabaseClient.from('student_level_history').select('previous_level,new_level,effective_date,note').eq('student_id',id).order('effective_date',{ascending:false}).limit(8);
+ if(error){history.textContent='Riwayat belum dapat dimuat: '+error.message;return;}
+ history.innerHTML=data?.length?'<b>Riwayat kenaikan level</b><ul>'+data.map(x=>'<li>'+esc(x.effective_date)+' — '+esc(x.previous_level||'Level awal')+' → <b>'+esc(x.new_level)+'</b>'+(x.note?' · '+esc(x.note):'')+'</li>').join('')+'</ul>':'Belum ada riwayat kenaikan level.';
+}
+async function promoteStudent(){
+ if(!isAdmin())return alert('Hanya Admin yang dapat memproses kenaikan level.');
+ const id=document.getElementById('promotionStudent').value;
+ const target=document.getElementById('promotionNewLevel').value;
+ const date=document.getElementById('promotionDate').value||today();
+ const note=document.getElementById('promotionNote').value.trim();
+ const st=db.santri.find(x=>String(x.id)===String(id));
+ if(!st)return alert('Pilih santri terlebih dahulu.');
+ if(!target)return alert('Pilih level tujuan.');
+ const previous=String(st.level||'').trim();
+ if(previous===target)return alert('Level tujuan sama dengan level santri saat ini.');
+ if(!confirm('Konfirmasi kenaikan level?\n\nSantri: '+st.nama+'\nDari: '+previous+'\nMenjadi: '+target+'\nTanggal efektif: '+date+'\n\nInput sesi pembelajaran baru akan mengikuti level tujuan.'))return;
+ const btn=document.getElementById('promotionSaveBtn');btn.disabled=true;btn.textContent='Menyimpan...';
+ try{
+  const {data,error}=await supabaseClient.from('students').update({kelas:target,updated_at:new Date().toISOString()}).eq('id',id).select().single();
+  if(error)throw error;
+  const auth=await getActiveAuthUser();
+  const hist=await supabaseClient.from('student_level_history').insert({student_id:id,previous_level:previous,new_level:target,effective_date:date,note:note||null,changed_by:auth?.id||null});
+  if(hist.error){
+   await supabaseClient.from('students').update({kelas:previous,updated_at:new Date().toISOString()}).eq('id',id);
+   throw hist.error;
+  }
+  st.level=data?.kelas||target;
+  document.getElementById('promotionNewLevel').value='';
+  document.getElementById('promotionNote').value='';
+  renderSantri();fill('pSantri');fillPromotionStudents();
+  const p=document.getElementById('pSantri');if(p){p.value=id;syncClass();renderLastLearning();renderLearningHistory();}
+  await syncPromotionStudent();
+  toast('Kenaikan level santri berhasil disimpan. Input sesi baru kini mengikuti '+target+'.','success',6000);
+ }catch(e){console.error(e);toast('Kenaikan level gagal: '+(e?.message||e),'error',7000);}
+ finally{btn.disabled=false;btn.textContent='Konfirmasi Kenaikan Level';}
+}
+function renderSantri(){fillPromotionStudents();if(!(isAdmin()||isPengajar())){santriList.innerHTML='';return}const q=String(document.getElementById('santriSearch')?.value||'').trim().toLowerCase();const rows=visibleStudents().filter(x=>!q||[x.nama,x.wali,x.level,x.pengajar,x.jenis_kelamin,x.ttl].some(v=>String(v||'').toLowerCase().includes(q)));santriList.innerHTML=rows.length?'<div class="table-scroll santri-list-scroll" style="overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y"><table><tr><th>Nama</th><th>Jenis Kelamin</th><th>TTL</th><th>Wali</th><th>Kelas</th><th>Pengajar</th><th>Aksi</th></tr>'+rows.map(x=>`<tr><td>${esc(x.nama)}</td><td>${esc(x.jenis_kelamin||'-')}</td><td>${esc(x.ttl)}</td><td>${esc(x.wali)}</td><td>${esc(x.level)}</td><td>${esc(x.pengajar)}</td><td><div class="row-actions">${isAdmin()?`<button class="btn edit" onclick="editSantri('${x.id}')">Edit</button> <button class="btn danger" onclick="delSantri('${x.id}')">Hapus</button>`:'<span class="muted">Read only</span>'}</div></td></tr>`).join('')+'</table></div>':'<p class="muted">Belum ada santri binaan.</p>'}
 function reportData(){
   if(isWali()&&getWaliStudent())rSantri.value=String(getWaliStudent().id);
   const allowedIds=new Set(visibleStudents().map(x=>String(x.id)));
