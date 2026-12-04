@@ -891,7 +891,7 @@ input:focus,select:focus,textarea:focus{border-color:#3F6B4F;box-shadow:0 0 0 3p
 <label>Santri<select id="pSantri" onchange="syncClass();renderLastLearning();renderLearningHistory()"></select><small class="muted">Nama akan mengikuti Jadwal saat masuk dari Presensi.</small></label>
 <label>Kelas (otomatis dari Data Santri)<select id="pKelas" disabled onchange="populateJenis()"><option value="">Pilih santri terlebih dahulu</option><option>Kelas Iqra'</option><option>Kelas Al Qur'an</option><option>Kelas Tashih</option><option>Kelas Tahfizh</option></select></label>
 <label>Jenis Pembelajaran<select id="pJenis" onchange="buildLearningForm();renderLastLearning();renderLearningHistory()"></select></label>
-</div><div id="lastLearningCard" class="card" style="margin-top:12px;border-left:4px solid var(--g);display:none"></div><div id="learningForm" class="grid" style="margin-top:12px"></div>
+</div><div id="lastLearningCard" class="card" style="margin-top:12px;border-left:4px solid var(--g);display:none"></div><div id="learningForm" class="grid" style="margin-top:12px"></div><div id="sessionDraftStatus" class="muted" style="margin-top:9px;font-size:12px" aria-live="polite">Draf belum berisi. Isian akan tersimpan otomatis.</div>
 <div class="actions"><button type="button" class="btn primary" id="sessionSaveBtn" onclick="saveSession()">Simpan Sesi & Nilai</button><button type="button" class="btn" onclick="cancelSessionEdit()">Batal</button></div></div>
 <div class="card"><h3>Rekapan Setiap Sesi</h3><div class="toolbar"><input id="sessionSearch" placeholder="🔎 Cari santri atau jenis pembelajaran..." oninput="renderSessions()"></div><div id="sessionList"></div></div>
 </section>
@@ -1638,6 +1638,92 @@ function getJuzRange(juz){const r=JUZ_RANGES.find(x=>x[0]===Number(juz));return 
 function updateQuranSurahOptions(){const juz=document.getElementById('f_juz'),sel=document.getElementById('f_surah');if(!juz||!sel)return;const range=getJuzRange(juz.value);const previous=sel.value;const allowed=QURAN_SURAHS.filter(s=>{const i=QURAN_SURAHS.indexOf(s)+1;return range&&i>=range.startSurah&&i<=range.endSurah;});sel.innerHTML='<option value="">Pilih surah dalam Juz '+juz.value+'</option>'+allowed.map(s=>{const i=QURAN_SURAHS.indexOf(s)+1;return `<option value="${s.name}">${i}. ${s.name}</option>`}).join('');if(allowed.some(s=>s.name===previous))sel.value=previous;else sel.value='';const page=document.getElementById('f_halaman'),a=document.getElementById('f_ayat_awal'),b=document.getElementById('f_ayat_akhir'),hidden=document.getElementById('f_ayat'),hint=document.getElementById('quranPageRangeHint');if(page){page.innerHTML='<option value="">Pilih surah dahulu</option>';page.disabled=true;}if(a)a.innerHTML='<option value="">Pilih surah dahulu</option>';if(b)b.innerHTML='<option value="">Pilih surah dahulu</option>';if(hidden)hidden.value='';if(hint)hint.textContent='Pilih surah untuk menampilkan rentang halaman Mushaf Madinah.';if(sel.value)updateQuranAyatOptions();}
 function updateQuranAyatOptions(){const sel=document.getElementById('f_surah'),item=QURAN_SURAHS.find(x=>x.name===sel?.value),a=document.getElementById('f_ayat_awal'),b=document.getElementById('f_ayat_akhir'),page=document.getElementById('f_halaman');if(!item)return;if(a&&b){const opts=Array.from({length:item.ayahs},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');a.innerHTML=opts;b.innerHTML=opts;a.value='1';b.value=String(Math.min(15,item.ayahs));syncAyatRange();}if(page){const start=item.pages[0],end=item.pages[1];page.disabled=false;page.innerHTML=Array.from({length:end-start+1},(_,i)=>{const n=start+i;return `<option value="${n}">Halaman ${n}</option>`}).join('');page.value=String(start);const hint=document.getElementById('quranPageRangeHint');if(hint)hint.textContent=`Rentang halaman surah ini pada Mushaf Madinah: ${start}${end!==start?'–'+end:''}.`;}}
 function syncAyatRange(){const a=document.getElementById('f_ayat_awal'),b=document.getElementById('f_ayat_akhir'),hidden=document.getElementById('f_ayat');if(!a||!b||!hidden)return;let av=Number(a.value||1),bv=Number(b.value||av);if(bv<av){b.value=String(av);bv=av;}hidden.value=`${av}-${bv}`;}
+// Draf Input Sesi: simpan otomatis di perangkat agar isian pulih saat berpindah menu/aplikasi.
+const SESSION_DRAFT_PREFIX='sqs_learning_session_draft_v1';
+let sessionDraftRestoreInProgress=false,sessionDraftSaveTimer=null;
+function getSessionDraftContext(){
+  const studentId=document.getElementById('pSantri')?.value||'';
+  const kelas=document.getElementById('pKelas')?.value||'';
+  const jenis=document.getElementById('pJenis')?.value||'';
+  const date=document.getElementById('pTanggal')?.value||today();
+  if(!studentId||!kelas||!jenis||editSessionId)return null;
+  return {studentId,kelas,jenis,date,userId:String(currentUser?.id||'guest')};
+}
+function getSessionDraftKey(ctx){return SESSION_DRAFT_PREFIX+'_'+[ctx.userId,ctx.studentId,ctx.date,ctx.kelas,ctx.jenis].map(x=>encodeURIComponent(String(x))).join('_');}
+function setSessionDraftStatus(message,isSaved=false){
+  const el=document.getElementById('sessionDraftStatus');
+  if(!el)return;
+  el.textContent=message;
+  el.style.color=isSaved?'#357347':'var(--muted,#667085)';
+}
+function collectSessionDraftValues(){
+  const root=document.getElementById('learningForm');
+  const values={};
+  if(!root)return values;
+  root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el=>{
+    if(el.id==='final'||el.id==='pred'||el.id==='numericFinal'||el.id==='f_ayat')return;
+    values[el.id]=el.value;
+  });
+  return values;
+}
+function saveSessionDraftNow(){
+  if(sessionDraftRestoreInProgress||editSessionId)return;
+  const ctx=getSessionDraftContext();
+  if(!ctx)return;
+  const values=collectSessionDraftValues();
+  const hasContent=Object.values(values).some(v=>String(v??'').trim()!=='');
+  const key=getSessionDraftKey(ctx);
+  try{
+    if(!hasContent){localStorage.removeItem(key);setSessionDraftStatus('Draf belum berisi. Isian akan tersimpan otomatis.');return;}
+    localStorage.setItem(key,JSON.stringify({version:1,context:ctx,values,savedAt:new Date().toISOString()}));
+    setSessionDraftStatus('✓ Draf tersimpan otomatis di perangkat ini',true);
+  }catch(e){
+    console.warn('Gagal menyimpan draf sesi:',e);
+    setSessionDraftStatus('Draf belum dapat disimpan. Periksa ruang penyimpanan perangkat.');
+  }
+}
+function scheduleSessionDraftSave(){
+  if(sessionDraftRestoreInProgress||editSessionId)return;
+  setSessionDraftStatus('Menyimpan draf…');
+  clearTimeout(sessionDraftSaveTimer);
+  sessionDraftSaveTimer=setTimeout(saveSessionDraftNow,350);
+}
+function restoreSessionDraftForm(){
+  if(editSessionId)return false;
+  const ctx=getSessionDraftContext();
+  if(!ctx)return false;
+  let draft=null;
+  try{const raw=localStorage.getItem(getSessionDraftKey(ctx));draft=raw?JSON.parse(raw):null;}catch(e){console.warn('Draf sesi tidak dapat dibaca:',e);}
+  if(!draft||draft.version!==1||!draft.values)return false;
+  sessionDraftRestoreInProgress=true;
+  try{
+    const values=draft.values;
+    // Pulihkan pilihan bertingkat Al-Qur'an dengan urutan Juz → Surah → Ayat/Halaman.
+    if(values.f_juz&&document.getElementById('f_juz')){document.getElementById('f_juz').value=values.f_juz;updateQuranSurahOptions();}
+    if(values.f_surah&&document.getElementById('f_surah')){document.getElementById('f_surah').value=values.f_surah;updateQuranAyatOptions();}
+    Object.entries(values).forEach(([id,value])=>{
+      if(id==='f_juz'||id==='f_surah')return;
+      const el=document.getElementById(id);
+      if(el && [...(el.options||[])].some(o=>o.value===String(value)) || (el && el.tagName!=='SELECT'))el.value=value??'';
+    });
+    if(document.getElementById('f_ayat_awal')&&document.getElementById('f_ayat_akhir'))syncAyatRange();
+    calc();
+    const when=draft.savedAt?new Date(draft.savedAt).toLocaleString('id-ID'):'sebelumnya';
+    setSessionDraftStatus('✓ Draf terakhir dipulihkan ('+when+'). Perubahan berikutnya tersimpan otomatis.',true);
+    return true;
+  }finally{sessionDraftRestoreInProgress=false;}
+}
+function clearSessionDraftForCurrentForm(){
+  const ctx=getSessionDraftContext();
+  if(!ctx)return;
+  try{localStorage.removeItem(getSessionDraftKey(ctx));}catch(e){console.warn('Gagal membersihkan draf sesi:',e);}
+  setSessionDraftStatus('Sesi berhasil disimpan. Draf otomatis telah dibersihkan.',true);
+}
+document.addEventListener('input',e=>{if(e.target?.closest?.('#learningForm')||['pTanggal','pSantri','pJenis'].includes(e.target?.id))scheduleSessionDraftSave();},true);
+document.addEventListener('change',e=>{if(e.target?.closest?.('#learningForm')||['pTanggal','pSantri','pJenis'].includes(e.target?.id))scheduleSessionDraftSave();},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(sessionDraftSaveTimer);saveSessionDraftNow();}});
+window.addEventListener('pagehide',()=>{clearTimeout(sessionDraftSaveTimer);saveSessionDraftNow();});
+
 function buildLearningForm(){
   let cfg=(TYPES[pKelas.value]||{})[pJenis.value];
   if(!cfg)return;
@@ -1676,6 +1762,7 @@ function buildLearningForm(){
   renderLastLearning();
   document.querySelectorAll('.score').forEach(x=>x.oninput=calc);
   calc();
+  restoreSessionDraftForm();
 }
 function getScoreValidation(){
   const cfg=(TYPES[pKelas.value]||{})[pJenis.value];
@@ -1856,6 +1943,7 @@ async function saveSession(){
   editSessionId=null; editSessionDraft=null;
   document.getElementById('editSessionNotice')?.remove();
   if(btn){btn.disabled=false;btn.removeAttribute('aria-busy');btn.textContent='Simpan Sesi & Nilai';btn.style.opacity='';btn.style.cursor='';}
+  clearSessionDraftForCurrentForm();
   showSaveSuccess(wasEditing?'Perubahan sesi dan nilai berhasil disimpan ke database.':'Sesi pembelajaran dan nilai berhasil disimpan ke database.');
   refresh();
 }
