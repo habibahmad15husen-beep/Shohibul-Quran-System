@@ -1973,51 +1973,79 @@ function restoreSessionEditForm(){
   populateJenis();
   pJenis.value=x.jenis||'';
   buildLearningForm();
-  // Pulihkan pilihan bertingkat Al-Qur'an secara berurutan agar opsi
-  // Surah, ayat, dan halaman tersedia sebelum nilai lama dimasukkan.
+  // Pulihkan data bacaan lama dengan toleransi terhadap format data historis.
   const oldFields=x.fields||{};
+  const getOld=(...keys)=>{
+    for(const key of keys){
+      if(oldFields[key]!==undefined&&oldFields[key]!==null&&String(oldFields[key]).trim()!=='')return oldFields[key];
+    }
+    return '';
+  };
+  const juzRaw=String(getOld('juz','Juz')).trim();
+  const juzMatch=juzRaw.match(/\d+/);
+  const juzValue=juzMatch?juzMatch[0]:'';
+  const surahRaw=String(getOld('surah','Surah')).trim();
+  const surahValue=surahRaw.replace(/^\s*\d+\s*[.)-]\s*/,'').trim();
+  const ayatRaw=String(getOld('ayat','rentang_ayat','ayat_range','Ayat')).trim();
+  const pageRaw=String(getOld('halaman','page','Halaman')).trim();
+
   const juzEl=document.getElementById('f_juz');
   const surahEl=document.getElementById('f_surah');
-  if(juzEl && oldFields.juz!=null && oldFields.juz!==''){
-    juzEl.value=String(oldFields.juz);
+  if(juzEl&&juzValue){
+    juzEl.value=juzValue;
     updateQuranSurahOptions();
   }
-  if(surahEl && oldFields.surah){
-    surahEl.value=String(oldFields.surah);
-    updateQuranAyatOptions();
-  }
-  Object.entries(oldFields).forEach(([k,v])=>{
-    if(k==='juz'||k==='surah'||k==='ayat')return;
-    const e=document.getElementById('f_'+k);
-    if(!e)return;
-    if(k==='halaman'){
-      const raw=String(v??'').trim();
-      const firstPage=raw.match(/\\d+/)?.[0]||'';
-      if(e.tagName==='SELECT' && [...e.options].some(o=>o.value===firstPage)){
-        e.value=firstPage;
-        const manual=document.getElementById('f_halaman_rentang');
-        if(manual && /[-–]/.test(raw))manual.value=raw;
-      }else{
-        const manual=document.getElementById('f_halaman_rentang');
-        if(manual)manual.value=raw;
-        else e.value=raw;
+  if(surahEl&&surahValue){
+    // Jangan hilangkan data sesi lama bila surah tersebut berada di luar
+    // rentang Juz yang saat ini ditampilkan.
+    if(![...surahEl.options].some(o=>o.value===surahValue)){
+      const index=QURAN_SURAHS.findIndex(q=>q.name.toLowerCase()===surahValue.toLowerCase());
+      if(index>=0){
+        const option=document.createElement('option');
+        option.value=QURAN_SURAHS[index].name;
+        option.textContent=(index+1)+'. '+QURAN_SURAHS[index].name;
+        surahEl.appendChild(option);
       }
-      return;
     }
-    if(e.tagName!=='SELECT'||[...e.options].some(o=>o.value===String(v)))e.value=v??'';
+    const exact=[...surahEl.options].find(o=>o.value.toLowerCase()===surahValue.toLowerCase());
+    if(exact)surahEl.value=exact.value;
+    if(surahEl.value)updateQuranAyatOptions();
+  }
+
+  // Pulihkan field biasa, termasuk halaman manual bila berupa rentang.
+  Object.entries(oldFields).forEach(([key,value])=>{
+    if(['juz','Juz','surah','Surah','ayat','Ayat','rentang_ayat','ayat_range','halaman','Halaman','page'].includes(key))return;
+    const el=document.getElementById('f_'+key);
+    if(el&&(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===String(value))))el.value=value??'';
   });
-  // Ayat disimpan sebagai rentang, misalnya "1-23". Isi kedua dropdown
-  // setelah opsi surah selesai dibuat, lalu sinkronkan nilai tersembunyi.
-  const ayatRange=String(oldFields.ayat??'').match(/^\\s*(\\d+)\\s*(?:-|–)\\s*(\\d+)\\s*$/);
+
+  const pageEl=document.getElementById('f_halaman');
+  const manualPage=document.getElementById('f_halaman_rentang');
+  if(pageRaw){
+    const firstPage=pageRaw.match(/\d+/)?.[0]||'';
+    if(manualPage&&/[-–]/.test(pageRaw))manualPage.value=pageRaw;
+    if(pageEl&&[...pageEl.options].some(o=>o.value===firstPage))pageEl.value=firstPage;
+    else if(manualPage)manualPage.value=pageRaw;
+    else if(pageEl&&pageEl.tagName!=='SELECT')pageEl.value=pageRaw;
+  }
+
+  // Data ayat lama dapat tersimpan sebagai "awal-akhir", satu angka,
+  // atau memiliki dua kolom terpisah pada versi data sebelumnya.
   const ayatStart=document.getElementById('f_ayat_awal');
   const ayatEnd=document.getElementById('f_ayat_akhir');
+  const startRaw=String(getOld('ayat_awal','dari_ayat','ayat_mulai')).trim();
+  const endRaw=String(getOld('ayat_akhir','sampai_ayat','ayat_sampai')).trim();
+  const ayatRange=ayatRaw.match(/^\s*(\d+)\s*(?:-|–|s\/d|sampai)\s*(\d+)\s*$/i);
   if(ayatStart&&ayatEnd){
     if(ayatRange){
       ayatStart.value=ayatRange[1];
       ayatEnd.value=ayatRange[2];
-    }else if(/^\\d+$/.test(String(oldFields.ayat??''))){
-      ayatStart.value=String(oldFields.ayat);
-      ayatEnd.value=String(oldFields.ayat);
+    }else if(startRaw&&endRaw){
+      ayatStart.value=startRaw;
+      ayatEnd.value=endRaw;
+    }else if(/^\d+$/.test(ayatRaw)){
+      ayatStart.value=ayatRaw;
+      ayatEnd.value=ayatRaw;
     }
     syncAyatRange();
   }
